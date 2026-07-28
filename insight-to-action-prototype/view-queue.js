@@ -12,8 +12,7 @@ function renderQueue() {
   const open = d.handoffs.filter((h) => h.open);
   const breached = open.filter((h) => h.breached);
   const executed = d.handoffs.filter((h) => h.status === "executed");
-  const attributedRolls = d.accounts.filter((a) => a.rolled && a.rollAttributed);
-  const otherRolls = d.accounts.filter((a) => a.rolled && !a.rollAttributed).length;
+  const agingBehindBreach = d.agingBehindBreach;
 
   const oldest = breached.slice().sort((x, y) => y.ageDays - x.ageDays)[0];
 
@@ -54,9 +53,8 @@ function renderQueue() {
             <td>${stepper(h.status)}</td>
             <td class="num">${money(h.atRisk)}</td>
             <td style="white-space:nowrap">
-              <button class="btn btn-sm" data-h="nudge" data-hid="${h.id}" ${h.nudged ? "disabled" : ""}>Nudge</button>
-              <button class="btn btn-sm" data-h="exec" data-hid="${h.id}">Executed</button>
-              <button class="btn btn-sm" data-h="human" data-hid="${h.id}" title="Stop waiting and spend an agent instead">→ Human</button>
+              <button class="btn btn-primary btn-sm" data-h="exec" data-hid="${h.id}">Mark executed</button>
+              <button class="btn btn-sm" data-h="nudge" data-hid="${h.id}" ${h.nudged ? "disabled" : ""}>Nudge owner</button>
               <button class="btn btn-sm btn-ghost" data-h="withdraw" data-hid="${h.id}">Withdraw</button>
             </td>
           </tr>`;
@@ -81,13 +79,11 @@ function renderQueue() {
         <div class="lc-sub">Exposure × roll probability on breached items only</div>
       </div>
       <div>
-        <div class="lc-label">Rolls attributable to inaction</div>
-        <div class="lc-value">${attributedRolls.length}</div>
-        <div class="lc-sub">${attributedRolls.length
-          ? `Each names the recommendation that was not executed. A further ${otherRolls} rolled for reasons this platform cannot claim.`
-          : otherRolls
-            ? `${otherRolls} accounts rolled, none of them behind an open recommendation. Not our loop to claim.`
-            : "Run a day to accrue attribution"}</div>
+        <div class="lc-label">Delinquent behind a breach</div>
+        <div class="lc-value">${agingBehindBreach.length}</div>
+        <div class="lc-sub">${agingBehindBreach.length
+          ? "Already 1+ DPD with an unexecuted recommendation past SLA sitting on them. The loop is open while the balance ages."
+          : "No delinquent account is behind a breached recommendation. That is the target state."}</div>
       </div>
       <div>
         <div class="lc-label">Executed this programme</div>
@@ -96,13 +92,13 @@ function renderQueue() {
       </div>
     </div>
 
-    ${attributedRolls.length ? `<div class="card" style="margin-bottom:16px">
-      <div class="card-head"><h3>Attribution — accounts that rolled while a recommendation sat unexecuted</h3>
+    ${agingBehindBreach.length ? `<div class="card" style="margin-bottom:16px">
+      <div class="card-head"><h3>Attribution — delinquent accounts behind an unexecuted recommendation</h3>
       <span>The honest version of "insight to action"</span></div>
       <div class="attrib">
-        ${attributedRolls.slice(0, 6).map((a) => `<div class="arow">
-          <span><b>${esc(a.name)}</b> <span class="acctid">${esc(a.id)}</span> rolled to ${a.dpd} DPD — ${esc(a.rollCause)}</span>
-          <span>${money(a.exposure)}</span>
+        ${agingBehindBreach.slice(0, 6).map((h) => `<div class="arow">
+          <span><b>${esc(h.account.name)}</b> <span class="acctid">${esc(h.accountId)}</span> at ${h.account.dpd} DPD — ${esc(h.meta.label)} sat ${h.ageDays}d with ${esc(TEAMS[h.team].label)} against a ${h.sla}d SLA</span>
+          <span>${money(h.atRisk)}</span>
         </div>`).join("")}
       </div>
     </div>` : ""}
@@ -138,12 +134,6 @@ function renderQueue() {
           `Loop closed on ${esc(h.accountId)}. This account now counts toward cures rather than roll risk.`);
       }
       if (act === "withdraw") { ACTIONS.withdraw([hid]); toast("Recommendation withdrawn", "warn"); }
-      if (act === "human") {
-        const r = ACTIONS.convertToHuman([hid]);
-        if (r.moved) toast("Converted to a human touch", "good",
-          `Stopped waiting on ${esc(TEAMS[h.team].label)} and spent ₹${POLICY.costPerTouch.human} instead. Sometimes that is the right trade.`);
-        else toast("Human capacity is full", "bad", "Free a seat on the Worklist first.");
-      }
     };
   });
 }

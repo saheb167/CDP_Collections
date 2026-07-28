@@ -2,10 +2,13 @@
    State, mutation and derivation.
 
    One rule, enforced everywhere: nothing aggregate is ever stored.
-   Counts, sums, capacity, SLA breaches and decision cards are all
-   recomputed by derive() from the account and handoff arrays.
-   A prototype that lets its tiles drift out of step with its tables
-   is worse than no prototype at all.
+   Counts, sums, SLA breaches and decision cards are all recomputed
+   by derive() from the account and handoff arrays. A prototype that
+   lets its tiles drift out of step with its tables is worse than no
+   prototype at all.
+
+   This is a point-in-time view of one voice book: the numbers come
+   straight from the seed and never move.
    ============================================================ */
 
 let STATE = null;
@@ -21,12 +24,9 @@ function initState() {
     handoffs: book.handoffs,
     selection: new Set(),
     drawerId: null,
-    annotate: false,
     view: "all",
     search: "",
     modelHealthOpen: false,
-    dayLog: [],
-    lastDaySummary: null,
     complianceExceptions: 0,
   };
   _derived = null;
@@ -75,7 +75,7 @@ function riskWeight(a) {
   return 0.18;
 }
 
-const CHANNEL_LABEL = { bot: "Bot voice", human: "Human agent", field: "Field visit", none: "No contact" };
+const CHANNEL_LABEL = { voice: "Voice", none: "No contact" };
 
 function openHandoffFor(id) {
   return STATE.handoffs.find(
@@ -109,8 +109,7 @@ function recommendFor(a, fix, open) {
 
   const ch = ARCHETYPES[a.archetype].channel;
   if (ch === "none") return { kind: "none", label: "Hold — no compliant action", who: "—", channel: null };
-  const verb = ch === "bot" ? "Bot voice reminder" : ch === "human" ? "Human negotiation call" : "Field visit";
-  return { kind: "contact", label: verb, who: ch === "field" ? "Field vendor" : TEAMS.floor.label, channel: ch };
+  return { kind: "contact", label: `Voice — ${ARCHETYPES[a.archetype].tone.toLowerCase()}`, who: TEAMS.floor.label, channel: "voice" };
 }
 
 function enrichAccount(a) {
@@ -169,7 +168,7 @@ function clusterNeedingQueue(accounts, reason) {
   );
 }
 
-function buildCards(accounts, handoffs, cap) {
+function buildCards(accounts, handoffs) {
   const cards = [];
   const sum = (arr) => arr.reduce((t, a) => t + a.exposureAtRisk, 0);
 
@@ -232,47 +231,15 @@ function buildCards(accounts, handoffs, cap) {
       severity: 2,
       kind: "promise",
       title: `${promises.length} promises fall due today`,
-      mechanism: "A promise kept is the cheapest cure available. A same-day bot confirmation lifts kept-rate without spending an agent.",
+      mechanism: "A promise kept is the cheapest cure available. A same-day voice confirmation lifts kept-rate before the date slips.",
       amount: promises.reduce((t, a) => t + (a.promise ? a.promise.amount : 0), 0),
-      cta: "Assign to bot voice for same-day confirmation",
-      act: "assign-bot",
+      cta: "Assign to voice for same-day confirmation",
+      act: "assign-voice",
       ids: promises.map((a) => a.id),
     });
   }
 
-  /* 5 — Broken promises need a human, not another bot call */
-  const brokenP = accounts.filter((a) => a.promise && a.promise.status === "broken" && !a.cured && !a.assignedTo && a.contactable);
-  if (brokenP.length >= 3) {
-    cards.push({
-      id: "broken",
-      severity: 2,
-      kind: "promise",
-      title: `${brokenP.length} broken promises still on bot treatment`,
-      mechanism: "A second automated reminder after a broken promise adds cost and no cure. Human negotiation converts at 51% for capable-but-deprioritising accounts.",
-      amount: brokenP.reduce((t, a) => t + a.exposureAtRisk, 0),
-      cta: "Move to human agents",
-      act: "assign-human",
-      ids: brokenP.map((a) => a.id),
-    });
-  }
-
-  /* 6 — Capacity truth-telling */
-  const wantHuman = accounts.filter((a) => !a.cured && a.contactable && a.rec.channel === "human");
-  if (wantHuman.length > cap.human.cap) {
-    cards.push({
-      id: "capacity",
-      severity: 2,
-      kind: "capacity",
-      title: `Human capacity ${cap.human.used}/${cap.human.cap} — ${wantHuman.length} accounts recommended for a human`,
-      mechanism: `A human touch costs ₹${POLICY.costPerTouch.human} against ₹${POLICY.costPerTouch.bot} for bot voice. Capacity has to go to the highest ₹ at risk × curability, not the loudest queue.`,
-      amount: wantHuman.reduce((t, a) => t + a.exposureAtRisk, 0),
-      cta: "Auto-allocate today's capacity",
-      act: "auto-allocate",
-      ids: [],
-    });
-  }
-
-  /* 7 — Cross-sell suppression: conduct risk, cheap to fix */
+  /* 5 — Cross-sell suppression: conduct risk, cheap to fix */
   const stretched = accounts.filter(
     (a) => !a.cured && (a.archetype === "C" || a.reason === "competing_obligation") && !a.openHandoff
   );
@@ -304,25 +271,12 @@ function derive() {
   accounts.forEach((a) => { byId[a.id] = a; });
   const handoffs = STATE.handoffs.map((h) => enrichHandoff(h, byId));
 
-  const used = { human: 0, field: 0, bot: 0 };
-  accounts.forEach((a) => { if (a.assignedTo && used[a.assignedTo] !== undefined) used[a.assignedTo]++; });
-  const capacity = {
-    human: { used: used.human, cap: CAPACITY_BASE.human },
-    field: { used: used.field, cap: CAPACITY_BASE.field },
-    bot: { used: used.bot, cap: CAPACITY_BASE.bot },
-  };
-
   const live = accounts.filter((a) => a.archetype !== "unknown");
   const contacted = accounts.filter((a) => a.contactAttempts > 0);
   const rolling = accounts.filter((a) => a.rolling);
   const openH = handoffs.filter((h) => h.open);
   const breachedH = openH.filter((h) => h.breached);
-  const rolled = accounts.filter((a) => a.rolled);
-
-  const spendToday =
-    used.bot * POLICY.costPerTouch.bot +
-    used.human * POLICY.costPerTouch.human +
-    used.field * POLICY.costPerTouch.field;
+  const agingBehindBreach = breachedH.filter((h) => h.account && h.account.dpd > 0);
 
   const kpis = {
     rollingCount: rolling.length,
@@ -335,9 +289,9 @@ function derive() {
     openHandoffs: openH.length,
     breachedHandoffs: breachedH.length,
     loopCost: breachedH.reduce((t, h) => t + h.atRisk, 0),
-    rolledCount: rolled.length,
+    agingBehindBreachCount: agingBehindBreach.length,
+    agingBehindBreachAmount: agingBehindBreach.reduce((t, h) => t + h.atRisk, 0),
     curedCount: accounts.filter((a) => a.cured).length,
-    spendToday,
     unassigned: accounts.filter((a) => !a.assignedTo && !a.cured && a.contactable).length,
     suppressedCount: accounts.filter((a) => a.suppressed).length,
     cappedCount: accounts.filter((a) => a.attemptsThisWeek >= POLICY.frequencyCapPerWeek).length,
@@ -354,8 +308,8 @@ function derive() {
   const reasonMix = {};
   accounts.forEach((a) => { reasonMix[a.reason] = (reasonMix[a.reason] || 0) + 1; });
 
-  _derived = { accounts, byId, handoffs, groups, capacity, kpis, reasonMix,
-    cards: buildCards(accounts, handoffs, capacity) };
+  _derived = { accounts, byId, handoffs, groups, kpis, reasonMix, agingBehindBreach,
+    cards: buildCards(accounts, handoffs) };
   return _derived;
 }
 
@@ -364,7 +318,7 @@ function derive() {
 const SAVED_VIEWS = [
   { id: "all", label: "Whole book", hint: "Everything assigned to me" },
   { id: "rolling", label: "Rolling this week", hint: "Pre-due, ≤7 days, uncured" },
-  { id: "unassigned", label: "Unassigned & high value", hint: "No channel picked, ₹1L+" },
+  { id: "unassigned", label: "Unassigned & high value", hint: "Not yet assigned to voice, ₹1L+" },
   { id: "broken", label: "Broken promises", hint: "Committed, then did not pay" },
   { id: "waiting", label: "Waiting on another team", hint: "Recommendation queued elsewhere" },
   { id: "suppressed", label: "Contact suppressed", hint: "Disputes and frequency caps" },
@@ -387,44 +341,28 @@ function applyView(accounts) {
 
 /* ---------- actions ----------
    Each returns a plain result the view turns into a toast.
-   Capacity and compliance are refused here, not in the UI, so
-   every entry point obeys the same rules. */
+   Compliance is refused here, not in the UI, so every entry point
+   obeys the same rules. Voice is the only channel we assign. */
 
 const ACTIONS = {
-  assign(ids, channel) {
+  assign(ids) {
     return mutate((S) => {
       const d = derive();
-      const cap = CAPACITY_BASE[channel];
-      let used = d.accounts.filter((a) => a.assignedTo === channel).length;
       const wanted = ids.map((id) => d.byId[id]).filter(Boolean).sort((x, y) => y.priority - x.priority);
 
       const refusedCompliance = [];
-      const refusedCapacity = [];
       const done = [];
 
       wanted.forEach((a) => {
-        if (a.assignedTo === channel) return;
-        if (channel !== "none" && a.blocked.length) { refusedCompliance.push(a); return; }
-        if (used >= cap) { refusedCapacity.push(a); return; }
+        if (a.assignedTo === "voice") return;
+        if (a.blocked.length) { refusedCompliance.push(a); return; }
         const raw = S.accounts.find((x) => x.id === a.id);
-        if (raw.assignedTo !== channel) used++;
-        raw.assignedTo = channel;
+        raw.assignedTo = "voice";
         raw.snoozed = false;
         done.push(a);
       });
 
-      /* A swap is only worth suggesting if the refused account genuinely
-         outranks the weakest one already seated. Recommending a trade that
-         makes the day's allocation worse is not help. */
-      let swap = null;
-      if (refusedCapacity.length) {
-        const seated = d.accounts
-          .filter((a) => a.assignedTo === channel && !ids.includes(a.id))
-          .sort((x, y) => x.priority - y.priority);
-        const best = refusedCapacity.slice().sort((x, y) => y.priority - x.priority)[0];
-        if (seated.length && best.priority > seated[0].priority) swap = { out: seated[0], in: best };
-      }
-      return { done, refusedCompliance, refusedCapacity, swap, channel, cap };
+      return { done, refusedCompliance };
     });
   },
 
@@ -558,50 +496,6 @@ const ACTIONS = {
         if (h) { h.status = "withdrawn"; n++; }
       });
       return { n };
-    });
-  },
-
-  convertToHuman(hids) {
-    return mutate((S) => {
-      const d = derive();
-      let moved = 0, refused = 0;
-      let used = d.accounts.filter((a) => a.assignedTo === "human").length;
-      hids.forEach((hid) => {
-        const h = S.handoffs.find((x) => x.id === hid);
-        if (!h) return;
-        const a = S.accounts.find((x) => x.id === h.accountId);
-        if (!a) return;
-        if (used >= CAPACITY_BASE.human) { refused++; return; }
-        h.status = "withdrawn";
-        a.assignedTo = "human";
-        used++; moved++;
-      });
-      return { moved, refused };
-    });
-  },
-
-  /* ---- allocation ---- */
-  autoAllocate() {
-    return mutate((S) => {
-      const d = derive();
-      const pool = d.accounts
-        .filter((a) => !a.cured && !a.snoozed && a.contactable)
-        .sort((x, y) => y.priority - x.priority);
-
-      const counts = { human: 0, field: 0, bot: 0 };
-      S.accounts.forEach((a) => { if (a.assignedTo) a.assignedTo = null; });
-
-      pool.forEach((a) => {
-        const raw = S.accounts.find((x) => x.id === a.id);
-        const want = a.rec.channel || ARCHETYPES[a.archetype].channel;
-        const order = want === "field" ? ["field", "human", "bot"]
-          : want === "human" ? ["human", "bot"]
-          : ["bot"];
-        for (const ch of order) {
-          if (counts[ch] < CAPACITY_BASE[ch]) { raw.assignedTo = ch; counts[ch]++; return; }
-        }
-      });
-      return counts;
     });
   },
 };

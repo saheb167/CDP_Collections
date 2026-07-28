@@ -51,8 +51,8 @@ function bucketPill(a) {
 
 function channelPill(ch) {
   if (!ch) return `<span class="muted">—</span>`;
-  const map = { bot: "info", human: "warn", field: "bad", none: "muted" };
-  const label = { bot: "Bot voice", human: "Human", field: "Field", none: "No contact" }[ch] || ch;
+  const map = { voice: "info", none: "muted" };
+  const label = { voice: "Voice", none: "No contact" }[ch] || ch;
   return `<span class="pill pill-${map[ch] || "neutral"}">${esc(label)}</span>`;
 }
 
@@ -67,34 +67,6 @@ function confDot(c) {
 function hbar(value, max, kind) {
   const w = max > 0 ? Math.min(100, (value / max) * 100) : 0;
   return `<span class="hbar"><span class="hbar-fill hbar-${kind || "blue"}" style="width:${w.toFixed(1)}%"></span></span>`;
-}
-
-/* Capacity meter — used in the header and on Today */
-function meter(label, used, cap, kind) {
-  const p = cap > 0 ? Math.min(100, (used / cap) * 100) : 0;
-  const over = used > cap;
-  return `<div class="meter ${over ? "meter-over" : ""}">
-    <div class="meter-top"><span>${esc(label)}</span><b>${used}<span class="muted">/${cap}</span></b></div>
-    <div class="meter-track"><div class="meter-fill meter-${kind}" style="width:${p.toFixed(1)}%"></div></div>
-  </div>`;
-}
-
-/* Inline SVG sparkline — no chart library */
-function sparkline(values, w, h) {
-  w = w || 160; h = h || 36;
-  const min = Math.min.apply(null, values), max = Math.max.apply(null, values);
-  const span = max - min || 1;
-  const pts = values.map((v, i) => {
-    const x = (i / (values.length - 1)) * (w - 4) + 2;
-    const y = h - 3 - ((v - min) / span) * (h - 8);
-    return `${x.toFixed(1)},${y.toFixed(1)}`;
-  }).join(" ");
-  const last = values[values.length - 1];
-  const lx = w - 2, ly = h - 3 - ((last - min) / span) * (h - 8);
-  return `<svg class="spark" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true">
-    <polyline points="${pts}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
-    <circle cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="2.6" fill="currentColor"/>
-  </svg>`;
 }
 
 /* Lifecycle stepper for a recommendation's journey out of our hands */

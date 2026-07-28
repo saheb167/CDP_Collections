@@ -9,7 +9,6 @@
 const POLICY = {
   contactWindow: "09:00 – 19:00",
   frequencyCapPerWeek: 3,
-  costPerTouch: { bot: 4, human: 180, field: 950 },
   // How long each receiving team has before the recommendation is breached
   sla: {
     due_date_change: 5,
@@ -89,16 +88,13 @@ const REASONS = {
 
 /* ---- Archetypes: conversation-derived treatment, not risk ---- */
 const ARCHETYPES = {
-  A: { name: "Operational fix", tone: "Service", channel: "bot", blurb: "Something is broken in the plumbing, not the wallet." },
-  B: { name: "Capable, deprioritising", tone: "Firm, specific", channel: "human", blurb: "Has the money; is paying someone else first." },
-  C: { name: "Genuine hardship", tone: "Empathetic, forbearance-led", channel: "human", blurb: "Pressure does not create capacity. Policy conversation." },
+  A: { name: "Operational fix", tone: "Service", channel: "voice", blurb: "Something is broken in the plumbing, not the wallet." },
+  B: { name: "Capable, deprioritising", tone: "Firm, specific", channel: "voice", blurb: "Has the money; is paying someone else first." },
+  C: { name: "Genuine hardship", tone: "Empathetic, forbearance-led", channel: "voice", blurb: "Pressure does not create capacity. Policy conversation." },
   D: { name: "Disputing", tone: "Service, SLA-bound", channel: "none", blurb: "Contact is suppressed until the dispute closes." },
-  E: { name: "Evasive", tone: "Formal, compliance-forward", channel: "field", blurb: "No commitment across attempts; escalate within tier allowance." },
-  unknown: { name: "No live archetype", tone: "Tier default", channel: "bot", blurb: "TTL expired or never reached. Runs on tier-default treatment." },
+  E: { name: "Evasive", tone: "Formal, compliance-forward", channel: "voice", blurb: "No commitment across attempts; escalate within tier allowance." },
+  unknown: { name: "No live archetype", tone: "Tier default", channel: "voice", blurb: "TTL expired or never reached. Runs on tier-default treatment." },
 };
-
-/* ---- Daily capacity the ops manager is spending ---- */
-const CAPACITY_BASE = { human: 45, field: 10, bot: 500 };
 
 /* ---- Hero accounts: fully evidenced, used to prove the drawer ---- */
 const HERO_EVIDENCE = {
@@ -217,16 +213,6 @@ const PLAYBOOK = [
   { archetype: "E", action: "field_visit", cure: 0.22, n: 87 },
   { archetype: "E", action: "human_touch", cure: 0.14, n: 132 },
 ];
-
-/* ---- Cost per cure by channel (loaded cost \u00f7 cures) ---- */
-const COST_PER_CURE = [
-  { channel: "Bot voice", cost: 61, cures: 512, note: "\u20b94/touch \u00b7 high volume, low intensity" },
-  { channel: "Human agent", cost: 890, cures: 288, note: "\u20b9180/touch \u00b7 reserve for B, C and broken promises" },
-  { channel: "Field visit", cost: 4260, cures: 41, note: "\u20b9950/visit + commission \u00b7 last resort" },
-];
-
-/* ---- Archetype coverage, last 8 weeks (honest ceiling: RPC 25\u201335%) ---- */
-const COVERAGE_TREND = [22, 24, 23, 27, 29, 28, 30, 31];
 
 /* ---- Model health (Gate 1\u20133 evidence, kept but subordinated) ---- */
 const MODEL_HEALTH = {

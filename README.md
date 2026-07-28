@@ -27,7 +27,7 @@ python3 serve-prototype.py     # http://localhost:8751/index.html
 | Screen | Question it answers |
 | --- | --- |
 | **Today** | What do I do this morning? |
-| **Worklist** | Who do I work, and with whom? |
+| **Worklist** | Who do I work today? |
 | **Action Queue** | What has the platform recommended that nobody has executed? |
 | **What's Working** | Where is this actually earning its keep? |
 
@@ -35,10 +35,9 @@ An **account drawer** opens from any Worklist or Queue row. It carries the trans
 typed CDP attributes behind a recommendation — including the `null`s, where extraction fell below
 the confidence threshold and refused to guess.
 
-**Run day →** advances the simulation deterministically: unexecuted recommendations age and breach
-SLA, contacted accounts yield archetypes, promises resolve, some accounts roll 0 → 1+ DPD, capacity
-resets. **Reset** returns to day 1 exactly. **Annotate** overlays captions explaining what each
-surface is arguing, so the prototype stands on its own without narration.
+This is a **point-in-time** view: a static snapshot of one voice book. There is no day-advancing
+simulation — every number comes straight from the seed and is derived on each render, so no surface
+can hold a stale count.
 
 ## What it argues, and how
 
@@ -50,14 +49,15 @@ surface is arguing, so the prototype stands on its own without narration.
 - **The honest ceiling.** Archetype coverage sits near 31–34% because right-party contact does.
   The remaining book stays on tier-default treatment, and the product says so rather than inventing
   an archetype for it.
-- **Cost asymmetry drives allocation.** ₹4 a bot touch, ₹180 a human, ₹950 a field visit. Capacity
-  meters are hard limits: assigning past them is refused, with a swap suggestion priced in the same
-  currency as the ranking (₹ at risk × cure rate).
+- **Voice is the only channel we own.** Every account is worked one way — a voice touch — or handed
+  off. The product does not pretend to a bot/human/field capacity split; the interesting asymmetry is
+  voice-we-execute vs recommendation-somebody-else-must-execute, which is what the Action Queue tracks.
 - **Compliance is enforced, not displayed.** Contact window and the 3-per-week frequency cap are
   applied at assignment, not at dial time. Disputing customers are suppressed from collections
   contact entirely — the balance keeps aging and the screen admits it.
-- **Attribution that does not over-claim.** Only rolls that happened while a recommendation sat
-  unexecuted are charged to the broken loop. Every other roll is reported as "not our loop to claim".
+- **Attribution that does not over-claim.** The cost of the broken loop is charged only to delinquent
+  accounts aging behind a recommendation that has breached its SLA. Everything else reads "not our
+  loop to claim".
 
 ## Structure
 
@@ -70,11 +70,10 @@ generate.js     seeded PRNG (mulberry32) → 820 accounts, byte-identical every 
 state.js        STATE + mutate() + derive(); every aggregate derived, never stored
 ui.js           shared render helpers
 view-*.js       today / worklist / queue / measure / drawer
-engine.js       runDay()
-app.js          router, annotate, reset
+app.js          router + shell
 ```
 
 `derive()` is the single source of truth for every number on every screen, which is why the Action
-Queue badge, the Today tiles and the end-of-day modal cannot disagree with each other.
+Queue badge, the Today tiles and What's Working cannot disagree with each other.
 
 Charts are hand-rolled — CSS flex bars and inline SVG. No frameworks, no CDN, no network calls.

@@ -1,20 +1,18 @@
 /* ============================================================
-   Worklist — "who do I work today, and with whom?"
+   Worklist — "who do I work today?"
    Ranked by ₹ at risk × curability, never by account number.
-   Capacity and compliance are refused loudly, with a swap suggestion,
-   because a queue that silently accepts 300 human assignments against
-   45 agents is lying to its user.
+   Voice is the only channel we own; compliance is refused loudly,
+   because a queue that silently accepts a suppressed account is
+   lying to its user.
    ============================================================ */
 
 /* Shared by the drawer, the decision cards and the bulk bar */
-function applyAssign(ids, channel) {
-  const r = ACTIONS.assign(ids, channel);
-  const chLabel = CHANNEL_LABEL[channel];
+function applyAssign(ids) {
+  const r = ACTIONS.assign(ids);
 
   if (r.done.length) {
-    const cost = r.done.length * POLICY.costPerTouch[channel];
-    toast(`${r.done.length} assigned to ${chLabel.toLowerCase()}`, "good",
-      `Committed spend ${moneyExact(cost)} at ₹${POLICY.costPerTouch[channel]}/touch.`);
+    toast(`${r.done.length} assigned to voice`, "good",
+      "On the calling list, within the contact window and the frequency cap.");
   }
 
   if (r.refusedCompliance.length) {
@@ -22,16 +20,8 @@ function applyAssign(ids, channel) {
       `${esc(r.refusedCompliance[0].name)} and ${r.refusedCompliance.length - 1} other${r.refusedCompliance.length === 2 ? "" : "s"}: ${esc(r.refusedCompliance[0].blocked[0])}. The platform will not let you contact these.`);
   }
 
-  if (r.refusedCapacity.length) {
-    const rank = (a) => `${money(a.exposureAtRisk)} at risk × ${pct(a.curability)} cure`;
-    const swap = r.swap
-      ? `Best refusal is ${esc(r.swap.in.name)} (${rank(r.swap.in)}). Consider dropping ${esc(r.swap.out.name)} (${rank(r.swap.out)}) to make room.`
-      : "Nothing currently seated ranks below the refused accounts, so there is no swap worth making.";
-    toast(`${r.refusedCapacity.length} refused — ${chLabel.toLowerCase()} capacity is full at ${r.cap}`, "bad", swap);
-  }
-
-  if (!r.done.length && !r.refusedCompliance.length && !r.refusedCapacity.length) {
-    toast("Nothing changed — already on that channel", "warn");
+  if (!r.done.length && !r.refusedCompliance.length) {
+    toast("Nothing changed — already assigned to voice", "warn");
   }
   return r;
 }
@@ -171,9 +161,7 @@ function renderBulkBar() {
     <b>${sel.length} selected</b>
     <span class="muted">${money(atRisk)} at risk${blocked ? ` · ${blocked} contact-blocked` : ""}</span>
     <span class="sep"></span>
-    <button class="btn btn-sm" data-bulk="assign-bot">Bot voice</button>
-    <button class="btn btn-sm" data-bulk="assign-human">Human</button>
-    <button class="btn btn-sm" data-bulk="assign-field">Field</button>
+    <button class="btn btn-sm" data-bulk="assign-voice">Assign to voice</button>
     <span class="sep"></span>
     <button class="btn btn-primary btn-sm" data-bulk="queue" ${queueable ? "" : "disabled"}>Queue recommendation${queueable ? ` (${queueable})` : ""}</button>
     <button class="btn btn-sm" data-bulk="snooze">Snooze</button>
@@ -186,7 +174,7 @@ function renderBulkBar() {
     b.onclick = () => {
       const act = b.getAttribute("data-bulk");
       if (act === "clear") return mutate((S) => S.selection.clear());
-      if (act.indexOf("assign-") === 0) return applyAssign(ids, act.slice(7));
+      if (act === "assign-voice") return applyAssign(ids);
       if (act === "queue") {
         const r = ACTIONS.queueRecommended(ids);
         const byTeam = {};

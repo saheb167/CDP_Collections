@@ -84,9 +84,9 @@ function buildBook() {
       id: h.id, name: h.name, tier: h.tier, exposure: h.exposure, emi: h.emi,
       dpd: h.dpd, daysToDue: h.daysToDue, archetype: h.archetype, archetypeAgeDays: h.archAge,
       reason: h.reason, confidence: h.conf, contactAttempts: h.attempts, attemptsThisWeek: h.weekAttempts,
-      /* Copy, never share: runDay() mutates promise.status, and a reference
-         back into HERO_SEEDS would make Reset return to whatever day the
-         evaluator happened to stop on. */
+      /* Copy, never share: actions mutate promise.status in place, and a
+         reference back into HERO_SEEDS would let one account's edit leak
+         into the frozen seed. */
       promise: h.promise ? Object.assign({}, h.promise) : null,
       lastOutcome: h.lastOutcome, bestWindow: h.window,
       suppressed: h.archetype === "D", assignedTo: null, rolled: false, cured: false,

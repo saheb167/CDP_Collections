@@ -113,7 +113,7 @@ function renderDrawer() {
         <h4>Recommendation</h4>
         <div class="reco">
           <div class="big">${esc(rec.label)}</div>
-          <div class="who">${rec.kind === "queue" ? "Would be written into" : rec.kind === "chase" ? "Currently sitting with" : "Executed by"} ${esc(rec.who)}${rec.channel ? ` · ${CHANNEL_LABEL[rec.channel]} at ₹${POLICY.costPerTouch[rec.channel]}/touch` : ""}</div>
+          <div class="who">${rec.kind === "queue" ? "Would be written into" : rec.kind === "chase" ? "Currently sitting with" : "Executed by"} ${esc(rec.who)}${rec.channel ? ` · ${CHANNEL_LABEL[rec.channel]}` : ""}</div>
           <div class="why">${esc(why)}</div>
         </div>
       </div>
@@ -160,7 +160,7 @@ function renderDrawer() {
             ? a.blocked.map((b) => `<div class="cons block">⛔ ${esc(b)}</div>`).join("")
             : `<div class="cons">✓ Contactable — inside window and under the frequency cap</div>`}
           <div class="cons">Contact window ${esc(POLICY.contactWindow)} · best window for this account <b>${esc(a.bestWindow)}</b></div>
-          <div class="cons">Tier ${esc(a.tier)} cost allowance · field visit ${a.tier === "T1" ? "permitted" : a.tier === "T2" ? "permitted above ₹1L exposure" : "not economic"}</div>
+          <div class="cons">Frequency cap ${POLICY.frequencyCapPerWeek}/week · ${a.attemptsThisWeek} voice attempt${a.attemptsThisWeek === 1 ? "" : "s"} used this week</div>
         </div>
       </div>
 
@@ -169,9 +169,7 @@ function renderDrawer() {
         <div class="dr-actions">
           ${rec.kind === "queue" ? `<button class="btn btn-primary btn-sm" data-dract="queue">Queue → ${esc(rec.who)}</button>` : ""}
           ${h ? `<button class="btn btn-sm" data-dract="nudge">Nudge ${esc(TEAMS[h.team].label)}</button>` : ""}
-          <button class="btn btn-sm" data-dract="assign-bot">Assign bot</button>
-          <button class="btn btn-sm" data-dract="assign-human">Assign human</button>
-          <button class="btn btn-sm" data-dract="assign-field">Assign field</button>
+          <button class="btn btn-sm" data-dract="assign-voice">Assign to voice</button>
           <button class="btn btn-sm" data-dract="snooze">Snooze</button>
           <label class="muted" style="display:inline-flex;align-items:center;gap:6px;font-size:11.5px">
             Override archetype
@@ -211,8 +209,8 @@ function renderDrawer() {
       } else if (act === "snooze") {
         ACTIONS.snooze([a.id]);
         toast("Snoozed to next cycle", "info");
-      } else if (act.indexOf("assign-") === 0) {
-        applyAssign([a.id], act.slice(7));
+      } else if (act === "assign-voice") {
+        applyAssign([a.id]);
       }
     };
   });

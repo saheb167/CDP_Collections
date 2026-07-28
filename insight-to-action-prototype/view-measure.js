@@ -1,8 +1,9 @@
 /* ============================================================
    What's Working — "where is this actually earning its keep?"
-   Playbook effectiveness and cost per cure sit above the fold.
-   Calibration and lift charts are real evidence, but they are
-   evidence for a claim, so they collapse underneath it.
+   Point-in-time snapshot: cure rate, promises kept, right-party
+   contact and recovered value sit above the fold. Calibration and
+   lift charts are real evidence, but they are evidence for a claim,
+   so they collapse underneath it.
    ============================================================ */
 
 function cureColour(v) {
@@ -63,15 +64,15 @@ function renderMeasure() {
   const d = derive();
   const k = d.kpis;
 
-  const maxCost = Math.max.apply(null, COST_PER_CURE.map((c) => c.cost));
-  const costRows = COST_PER_CURE.map((c) => `
-    <div class="barrow">
-      <span class="lab">${esc(c.channel)}</span>
-      <span class="track"><span class="fill ${c.cost > 2000 ? "hbar-red" : c.cost > 500 ? "hbar-amber" : "hbar-green"}"
-        style="width:${((c.cost / maxCost) * 100).toFixed(1)}%"></span></span>
-      <span class="val">${moneyExact(c.cost)}</span>
-    </div>
-    <div class="cellsub" style="margin:-4px 0 4px 200px">${esc(c.note)} · ${c.cures} cures</div>`).join("");
+  /* Point-in-time cure rate: for each live account, the best-evidenced
+     cure its archetype has in the playbook, averaged across the book. */
+  const bestCure = {};
+  ["A", "B", "C", "D", "E"].forEach((ar) => {
+    const rows = PLAYBOOK.filter((p) => p.archetype === ar);
+    bestCure[ar] = rows.length ? Math.max.apply(null, rows.map((r) => r.cure)) : null;
+  });
+  const liveArch = d.accounts.filter((a) => bestCure[a.archetype] != null);
+  const cureRate = liveArch.length ? liveArch.reduce((t, a) => t + bestCure[a.archetype], 0) / liveArch.length : 0;
 
   const mixEntries = Object.keys(d.reasonMix)
     .map((r) => ({ r, n: d.reasonMix[r] }))
@@ -89,26 +90,22 @@ function renderMeasure() {
   const maxDec = Math.max.apply(null, mh.liftByDecile);
 
   document.getElementById("view").innerHTML = `
-    ${sectionTitle("What's Working", "Cure rates, cost per cure and coverage — the numbers that decide whether this programme gets renewed")}
+    ${sectionTitle("What's Working", "Cure rate, promises kept, right-party contact and recovered value — the numbers that decide whether this programme gets renewed")}
     ${note("The measurement question is not 'did treated accounts pay more'. Treated accounts are the ones we chose to treat. Everything below is within-cell against a held-out control in the same tier × archetype, and recovery is reported per 1,000 accounts assigned, not per 1,000 contacted.")}
 
     <div class="kpis">
-      <div class="kpi"><div class="kpi-label">Roll-rate delta</div>
-        <div class="kpi-value kpi-good">${PROGRAMME.rollRateDelta}pp</div>
-        <div class="kpi-sub">${PROGRAMME.rollRateTreated}% treated vs ${PROGRAMME.rollRateControl}% control</div></div>
-      <div class="kpi"><div class="kpi-label">Incremental recovery</div>
-        <div class="kpi-value">${money(PROGRAMME.incrementalRecoveryPer1000)}</div>
-        <div class="kpi-sub">per 1,000 accounts <b>assigned</b></div></div>
+      <div class="kpi"><div class="kpi-label">Cure rate</div>
+        <div class="kpi-value kpi-good">${pct(cureRate)}</div>
+        <div class="kpi-sub">book-weighted, best-evidenced treatment per archetype</div></div>
       <div class="kpi"><div class="kpi-label">Promises kept</div>
         <div class="kpi-value kpi-accent">${pct(PROGRAMME.promisesKept)}</div>
         <div class="kpi-sub">vs ${pct(PROGRAMME.promisesKeptControl)} control</div></div>
-      <div class="kpi"><div class="kpi-label">Archetype coverage</div>
-        <div class="kpi-value">${pct(k.coverage)}</div>
-        <div class="kpi-sub">ceiling is RPC ${pct(k.rpcRate)}</div>
-        ${sparkline(COVERAGE_TREND, 74, 28)}</div>
-      <div class="kpi"><div class="kpi-label">Cures this programme</div>
-        <div class="kpi-value kpi-good">${k.curedCount}</div>
-        <div class="kpi-sub">${k.rolledCount} rolled · ${k.breachedHandoffs} recommendations stuck</div></div>
+      <div class="kpi"><div class="kpi-label">Right-party contact</div>
+        <div class="kpi-value">${pct(k.rpcRate)}</div>
+        <div class="kpi-sub">coverage ceiling · ${pct(k.coverage)} archetyped</div></div>
+      <div class="kpi"><div class="kpi-label">₹ recovered</div>
+        <div class="kpi-value">${money(PROGRAMME.incrementalRecoveryPer1000)}</div>
+        <div class="kpi-sub">incremental, per 1,000 accounts <b>assigned</b></div></div>
     </div>
 
     <div class="two">
@@ -119,30 +116,12 @@ function renderMeasure() {
       </div>
 
       <div class="card">
-        <div class="card-head"><h3>Cost per cure by channel</h3><span>loaded cost ÷ cures</span></div>
-        <div class="barchart">${costRows}</div>
-        ${note("This is the number that justifies the capacity meters on Today. A field visit is roughly 70× a bot touch. It is only defensible where exposure and curability are both high.")}
-      </div>
-    </div>
-
-    <div class="two" style="margin-top:14px">
-      <div class="card">
         <div class="card-head"><h3>Reason mix across the live book</h3><span>${d.accounts.length} accounts</span></div>
         <div class="barchart">${mixRows}</div>
         <div class="legend">
           <span><i style="background:var(--green)"></i>Operational — fixable without credit judgement</span>
           <span><i style="background:var(--amber)"></i>Credit — capacity or willingness</span>
           <span><i style="background:var(--accent)"></i>Not reached</span>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-head"><h3>Archetype coverage trend</h3><span>8 weeks</span></div>
-        <div style="color:var(--accent);margin:8px 0">${sparkline(COVERAGE_TREND, 420, 90)}</div>
-        <div class="dim" style="font-size:12px;line-height:1.6">
-          Coverage rose from ${COVERAGE_TREND[0]}% to ${COVERAGE_TREND[COVERAGE_TREND.length - 1]}% as call volume grew.
-          It cannot exceed right-party contact, which runs 25–35% on this book. The remaining ${100 - COVERAGE_TREND[COVERAGE_TREND.length - 1]}%
-          runs on tier-default treatment, and the product says so rather than inventing an archetype.
         </div>
       </div>
     </div>
