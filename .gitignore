@@ -1,0 +1,8 @@
+# Upstream paytm/prism clone — a separate repository, not part of this work
+prism/
+
+# Local Claude Code tooling (plans, preview launch config)
+.claude/
+
+.DS_Store
+__pycache__/

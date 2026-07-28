@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Collections Insight-to-Action — operations console</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark">IA</span>
+    <span class="brand-text">
+      <b>Insight&#8209;to&#8209;Action</b>
+      <span class="brand-sub">Collections operations console &middot; unsecured retail book</span>
+    </span>
+  </div>
+
+  <nav class="tabs" id="tabs">
+    <button class="tab" data-tab="today">Today</button>
+    <button class="tab" data-tab="worklist">Worklist</button>
+    <button class="tab" data-tab="queue">Action Queue<em class="tab-badge" id="badge-queue"></em></button>
+    <button class="tab" data-tab="measure">What&#8217;s Working</button>
+  </nav>
+
+  <div class="top-right">
+    <div class="head-meters" id="head-meters"></div>
+    <div class="head-actions">
+      <span class="daypill" id="daypill">Day 1</span>
+      <button class="btn btn-primary" id="btn-runday">Run day &rarr;</button>
+      <button class="btn btn-ghost" id="btn-annotate" title="Show explanatory captions">Annotate</button>
+      <button class="btn btn-ghost" id="btn-reset" title="Back to day 1">Reset</button>
+    </div>
+  </div>
+</header>
+
+<main id="view" class="view"></main>
+
+<div class="drawer-scrim" id="drawer-scrim"></div>
+<aside class="drawer" id="drawer" aria-hidden="true"></aside>
+
+<div class="modal-scrim" id="modal-scrim"></div>
+<div class="modal" id="modal" aria-hidden="true"></div>
+
+<div class="bulkbar" id="bulkbar"></div>
+<div class="toasts" id="toasts"></div>
+
+<script src="data.js"></script>
+<script src="generate.js"></script>
+<script src="state.js"></script>
+<script src="ui.js"></script>
+<script src="view-drawer.js"></script>
+<script src="view-worklist.js"></script>
+<script src="view-queue.js"></script>
+<script src="view-today.js"></script>
+<script src="view-measure.js"></script>
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
