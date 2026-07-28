@@ -4,28 +4,20 @@
    ============================================================ */
 
 const VIEWS = {
-  today: renderToday,
+  dashboard: renderDashboard,
   worklist: renderWorklist,
-  queue: renderQueue,
-  measure: renderMeasure,
 };
 
 function go(tab) {
-  if (!VIEWS[tab]) tab = "today";
+  if (!VIEWS[tab]) tab = "dashboard";
   mutate((S) => { S.tab = tab; });
   if (location.hash !== "#" + tab) location.hash = tab;
 }
 
 function renderShell() {
-  const d = derive();
-
   document.querySelectorAll(".tab").forEach((t) => {
     t.classList.toggle("active", t.getAttribute("data-tab") === STATE.tab);
   });
-
-  const badge = document.getElementById("badge-queue");
-  badge.textContent = d.kpis.breachedHandoffs ? String(d.kpis.breachedHandoffs) : "";
-  badge.title = d.kpis.breachedHandoffs ? `${d.kpis.breachedHandoffs} recommendations past SLA` : "";
 }
 
 function render() {
@@ -53,7 +45,7 @@ function bindShell() {
       if (STATE.selection.size) return mutate((S) => S.selection.clear());
     }
     if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
-    const map = { 1: "today", 2: "worklist", 3: "queue", 4: "measure" };
+    const map = { 1: "dashboard", 2: "worklist" };
     if (map[e.key]) go(map[e.key]);
   });
 }

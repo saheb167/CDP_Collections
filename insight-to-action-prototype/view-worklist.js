@@ -6,30 +6,6 @@
    lying to its user.
    ============================================================ */
 
-/* Shared by the drawer, the decision cards and the bulk bar */
-function applyAssign(ids) {
-  const r = ACTIONS.assign(ids);
-
-  if (r.done.length) {
-    toast(`${r.done.length} assigned to voice`, "good",
-      "On the calling list, within the contact window and the frequency cap.");
-  }
-
-  if (r.refusedCompliance.length) {
-    toast(`${r.refusedCompliance.length} refused on compliance`, "bad",
-      `${esc(r.refusedCompliance[0].name)} and ${r.refusedCompliance.length - 1} other${r.refusedCompliance.length === 2 ? "" : "s"}: ${esc(r.refusedCompliance[0].blocked[0])}. The platform will not let you contact these.`);
-  }
-
-  if (!r.done.length && !r.refusedCompliance.length) {
-    toast("Nothing changed — already assigned to voice", "warn");
-  }
-  return r;
-}
-
-function toggleSel(id) {
-  mutate((S) => { S.selection.has(id) ? S.selection.delete(id) : S.selection.add(id); });
-}
-
 function viewCounts(all) {
   return {
     all: all.length,
@@ -41,44 +17,92 @@ function viewCounts(all) {
   };
 }
 
+/* Reason-category vocabulary shared with What's Working's reason mix,
+   so a chip here reads the same colour as the bar there. */
+const CAT_LABEL = { operational: "Operational", credit: "Credit", unknown: "Not reached" };
+const CAT_KIND = { operational: "good", credit: "warn", unknown: "info" };
+const CAT_BAR = { operational: "green", credit: "amber", unknown: "blue" };
+
+/* Action filter vocabulary — collapses every recommendation down to the
+   handful of action keys enrichAccount() assigns via actionKeyFor(). */
+const ACTION_FILTER_ORDER = ["voice", ...Object.keys(ACTION_TYPES), "none"];
+function actionFilterLabel(key) {
+  return ACTION_FILTER_LABELS[key] || ACTION_TYPES[key].label;
+}
+
+const STATUS_ORDER = ["Pre-due", "1–15 DPD", "16–30 DPD", "31–60 DPD", "61+ DPD"];
+
 function renderWorklist() {
   const d = derive();
   const rows = applyView(d.accounts);
   const counts = viewCounts(d.accounts);
-  const shown = rows.slice(0, 60);
+  const pg = paginate(rows);
+  const shown = pg.pageRows;
+  const f = STATE.filters || {};
+  const anyFilter = !!(f.arch || f.tier || f.cat || f.action || f.status);
+
+  /* Book composition, so each chip tells the manager how much is behind it */
+  const archCounts = {}, tierCounts = {}, catCounts = {}, actionCounts = {}, statusCounts = {};
+  d.accounts.forEach((a) => {
+    archCounts[a.archetype] = (archCounts[a.archetype] || 0) + 1;
+    tierCounts[a.tier] = (tierCounts[a.tier] || 0) + 1;
+    catCounts[a.reasonCat] = (catCounts[a.reasonCat] || 0) + 1;
+    actionCounts[a.actionKey] = (actionCounts[a.actionKey] || 0) + 1;
+    statusCounts[a.bucket] = (statusCounts[a.bucket] || 0) + 1;
+  });
 
   const railHtml = SAVED_VIEWS.map((v) => `
-    <button class="viewbtn ${STATE.view === v.id ? "on" : ""}" data-view="${v.id}">
-      <b>${esc(v.label)}<span class="cnt muted">${counts[v.id]}</span></b>
-      <span>${esc(v.hint)}</span>
+    <button class="viewtab ${STATE.view === v.id ? "on" : ""}" data-view="${v.id}" title="${esc(v.hint)}">
+      ${esc(v.label)}<span class="cnt">${counts[v.id]}</span>
     </button>`).join("");
+
+  const ALL_LABEL = { arch: "archetypes", tier: "tiers", cat: "reasons", action: "actions", status: "statuses" };
+  const select = (key, options, labelFn, counts2) => `
+    <select class="fselect" data-fselect="${key}">
+      <option value="">All ${ALL_LABEL[key]}</option>
+      ${options.map((x) => `<option value="${x}" ${f[key] === x ? "selected" : ""}>${esc(labelFn(x))} (${counts2[x] || 0})</option>`).join("")}
+    </select>`;
+
+  const filterHtml = `
+    <div class="wl-filters">
+      <span class="chiplabel">Archetype</span>
+      ${select("arch", ["A", "B", "C", "D", "E"], (x) => ARCHETYPES[x].name, archCounts)}
+      <span class="chiplabel">Tier</span>
+      ${select("tier", ["T1", "T2", "T3"], (x) => x, tierCounts)}
+      <span class="chiplabel">Reason</span>
+      ${select("cat", ["operational", "credit", "unknown"], (x) => CAT_LABEL[x], catCounts)}
+      <span class="chiplabel">Action</span>
+      ${select("action", ACTION_FILTER_ORDER, actionFilterLabel, actionCounts)}
+      <span class="chiplabel">Status</span>
+      ${select("status", STATUS_ORDER, (x) => x, statusCounts)}
+      ${anyFilter ? `<button class="chip chip-clear" data-fclear="1">Clear filters ✕</button>` : ""}
+    </div>`;
 
   const body = shown.map((a) => {
     const selected = STATE.selection.has(a.id);
     const rec = a.rec;
     return `<tr class="clickable ${selected ? "sel" : ""}" data-id="${a.id}">
-      <td class="checkcol"><input type="checkbox" data-check="${a.id}" ${selected ? "checked" : ""}></td>
       <td class="acct">
         <div class="acctname">${esc(a.name)} ${a.hero ? pill("evidenced", "violet") : ""}</div>
-        <div class="acctid">${esc(a.id)} ${tierPill(a.tier)} ${archPill(a.archetype)}</div>
+        <div class="acctid">${esc(a.id)}</div>
       </td>
+      <td>${tierPill(a.tier)}</td>
+      <td>${archPill(a.archetype)}</td>
       <td class="num">
         <div>${money(a.exposure)}</div>
-        <div class="cellsub">${money(a.exposureAtRisk)} at risk</div>
+        <div class="cellsub">${hbar(a.exposureAtRisk, a.exposure, "red")} ${money(a.exposureAtRisk)} at risk</div>
       </td>
       <td>${bucketPill(a)}</td>
       <td>
         <div>${esc(a.plain)}</div>
-        <div class="cellsub">${a.reasonCat === "unknown" ? "no right-party contact" : a.reasonCat + " · cure " + pct(a.curability)}</div>
+        <div class="cellsub"><span class="pill pill-${CAT_KIND[a.reasonCat]}">${CAT_LABEL[a.reasonCat]}</span></div>
+      </td>
+      <td>
+        <div>${hbar(a.curability, 1, CAT_BAR[a.reasonCat])} <b>${pct(a.curability)}</b> curable</div>
       </td>
       <td>
         <div>${esc(rec.label)}</div>
         <div class="cellsub">${rec.kind === "queue" ? "queue → " : rec.kind === "chase" ? "waiting on " : ""}${esc(rec.who)}</div>
-      </td>
-      <td>${a.assignedTo ? channelPill(a.assignedTo) : `<span class="muted">unassigned</span>`}</td>
-      <td>
-        <div>${esc(a.bestWindow)}</div>
-        <div class="cellsub">${a.blocked.length ? `<span style="color:#ff8b78">blocked</span>` : `${a.attemptsThisWeek}/${POLICY.frequencyCapPerWeek} this week`}</div>
       </td>
       <td>
         <div>${esc(a.lastOutcome)}</div>
@@ -87,110 +111,76 @@ function renderWorklist() {
     </tr>`;
   }).join("");
 
-  document.getElementById("view").innerHTML = `
-    ${sectionTitle("Worklist", `${rows.length} accounts in this view · ranked by ₹ at risk × curability, not by account number`)}
-    ${note("Ranking by exposure alone sends agents at accounts nobody can cure. Ranking by curability alone sends them at trivial balances. The product ranks on the product of the two, and shows both numbers so the operator can disagree.")}
-    <div class="wl-layout">
-      <div class="views">${railHtml}</div>
-      <div>
-        <div class="wl-toolbar">
-          <input class="search" id="wl-search" placeholder="Search name, account, reason…" value="${esc(STATE.search)}">
-          <span class="muted">${shown.length < rows.length ? `showing top ${shown.length} of ${rows.length}` : `${rows.length} rows`}</span>
-          <span style="margin-left:auto"></span>
-          <button class="btn btn-sm" id="wl-selall">Select all shown</button>
-          <button class="btn btn-sm" id="wl-clear">Clear selection</button>
-        </div>
-        ${rows.length === 0
-          ? emptyState("Nothing in this view", "Every account matching this filter has been actioned, cured or suppressed.")
-          : `<div class="tablewrap"><table>
-          <thead><tr>
-            <th class="checkcol"></th>
-            <th>Account</th><th class="num">Exposure</th><th>Status</th>
-            <th>What's wrong</th><th>Recommended action</th><th>Assigned</th>
-            <th>Contact window</th><th>Last outcome</th>
-          </tr></thead>
-          <tbody>${body}</tbody></table></div>`}
-      </div>
+  const pager = pg.total === 0 ? "" : `
+    <div class="pager">
+      <button class="btn btn-sm" data-page="prev" ${pg.page === 0 ? "disabled" : ""}>‹ Prev</button>
+      <span class="muted">Rows ${pg.start + 1}–${pg.start + shown.length} of ${pg.total} · page ${pg.page + 1} of ${pg.pages}</span>
+      <button class="btn btn-sm" data-page="next" ${pg.page >= pg.pages - 1 ? "disabled" : ""}>Next ›</button>
     </div>`;
 
-  /* rail */
+  document.getElementById("view").innerHTML = `
+    ${sectionTitle("Worklist", `${rows.length} accounts in this view · ranked by ₹ at risk × curability, not by account number`)}
+    ${note("Ranking by exposure alone sends agents at accounts nobody can cure. Ranking by curability alone sends them at trivial balances. The product ranks on the product of the two, and shows both — so the operator can disagree. Filter by the same two axes What's Working scores: archetype (treatment) and reason category (the mix).")}
+    <div class="wl-viewbar">${railHtml}</div>
+    ${filterHtml}
+    <div class="wl-toolbar">
+      <input class="search" id="wl-search" placeholder="Search name, account, reason…" value="${esc(STATE.search)}">
+      <span class="muted">${pg.total} row${pg.total === 1 ? "" : "s"} match${anyFilter ? " (filtered)" : ""}</span>
+    </div>
+    ${rows.length === 0
+      ? emptyState("Nothing in this view", "No account matches this view and filter combination. Clear a filter to widen it.")
+      : `<div class="tablewrap"><table>
+      <thead><tr>
+        <th>Account</th><th>Tier</th><th>Archetype</th><th class="num">Exposure</th><th>Status</th>
+        <th>Reason</th><th>Curability<br><span class="muted" style="font-weight:400;font-size:11px">(depends on archetype and due date)</span></th><th>Recommended action</th><th>Last outcome</th>
+      </tr></thead>
+      <tbody>${body}</tbody></table></div>
+      ${pager}`}`;
+
+  /* rail — changing the view resets to page 1 */
   document.querySelectorAll("[data-view]").forEach((b) => {
-    b.onclick = () => mutate((S) => { S.view = b.getAttribute("data-view"); });
+    b.onclick = () => setWorklist({ view: b.getAttribute("data-view") });
   });
 
-  /* search — keep focus and caret across the re-render */
+  /* filter dropdowns — reset to page 1 */
+  document.querySelectorAll("[data-fselect]").forEach((sel) => {
+    sel.onchange = () => {
+      const key = sel.getAttribute("data-fselect");
+      setWorklist({ filters: { [key]: sel.value || null } });
+    };
+  });
+  const clearBtn = document.querySelector("[data-fclear]");
+  if (clearBtn) clearBtn.onclick = () => setWorklist({ filters: { arch: null, tier: null, cat: null, action: null, status: null } });
+
+  /* pager */
+  document.querySelectorAll("[data-page]").forEach((b) => {
+    b.onclick = () => {
+      if (b.hasAttribute("disabled")) return;
+      const dir = b.getAttribute("data-page");
+      setWorklist({ page: dir === "next" ? pg.page + 1 : pg.page - 1 });
+    };
+  });
+
+  /* search — keep focus and caret across the re-render, reset to page 1 */
   const s = document.getElementById("wl-search");
   s.oninput = (e) => {
     const v = e.target.value;
     const pos = e.target.selectionStart;
-    mutate((S) => { S.search = v; });
+    mutate((S) => { S.search = v; S.page = 0; });
     const again = document.getElementById("wl-search");
     if (again) { again.focus(); again.setSelectionRange(pos, pos); }
   };
 
-  document.getElementById("wl-selall").onclick = () =>
-    mutate((S) => { shown.forEach((a) => S.selection.add(a.id)); });
-  document.getElementById("wl-clear").onclick = () =>
-    mutate((S) => { S.selection.clear(); });
-
-  document.querySelectorAll("[data-check]").forEach((c) => {
-    c.onclick = (e) => { e.stopPropagation(); toggleSel(c.getAttribute("data-check")); };
-  });
   document.querySelectorAll("tr[data-id]").forEach((tr) => {
     tr.onclick = () => openDrawer(tr.getAttribute("data-id"));
   });
-
-  renderBulkBar();
 }
 
+/* The Worklist has no bulk-action UI — recommendations and assignment
+   happen from the drawer, one account at a time. This stays a no-op so
+   app.js's unconditional call after every render has nothing to break. */
 function renderBulkBar() {
   const bar = document.getElementById("bulkbar");
-  const ids = Array.from(STATE.selection);
-  if (STATE.tab !== "worklist" || ids.length === 0) {
-    bar.classList.remove("show");
-    bar.innerHTML = "";
-    return;
-  }
-  const d = derive();
-  const sel = ids.map((i) => d.byId[i]).filter(Boolean);
-  const atRisk = sel.reduce((t, a) => t + a.exposureAtRisk, 0);
-  const queueable = sel.filter((a) => a.rec.kind === "queue").length;
-  const blocked = sel.filter((a) => a.blocked.length).length;
-
-  bar.innerHTML = `
-    <b>${sel.length} selected</b>
-    <span class="muted">${money(atRisk)} at risk${blocked ? ` · ${blocked} contact-blocked` : ""}</span>
-    <span class="sep"></span>
-    <button class="btn btn-sm" data-bulk="assign-voice">Assign to voice</button>
-    <span class="sep"></span>
-    <button class="btn btn-primary btn-sm" data-bulk="queue" ${queueable ? "" : "disabled"}>Queue recommendation${queueable ? ` (${queueable})` : ""}</button>
-    <button class="btn btn-sm" data-bulk="snooze">Snooze</button>
-    <button class="btn btn-sm btn-danger" data-bulk="suppress">Suppress</button>
-    <span class="sep"></span>
-    <button class="btn btn-sm btn-ghost" data-bulk="clear">Clear</button>`;
-  bar.classList.add("show");
-
-  bar.querySelectorAll("[data-bulk]").forEach((b) => {
-    b.onclick = () => {
-      const act = b.getAttribute("data-bulk");
-      if (act === "clear") return mutate((S) => S.selection.clear());
-      if (act === "assign-voice") return applyAssign(ids);
-      if (act === "queue") {
-        const r = ACTIONS.queueRecommended(ids);
-        const byTeam = {};
-        r.created.forEach((c) => {
-          const t = ACTION_TYPES[c.type].team;
-          byTeam[t] = (byTeam[t] || 0) + 1;
-        });
-        const detail = Object.keys(byTeam).map((t) => `${byTeam[t]} → ${TEAMS[t].label}`).join(" · ");
-        toast(`${r.created.length} recommendations written`, r.created.length ? "good" : "warn",
-          r.created.length
-            ? `${detail}. They are now other people's work, and they start aging today.`
-            : "None of the selected accounts have a deterministic fix available.");
-        return mutate((S) => S.selection.clear());
-      }
-      if (act === "snooze") { ACTIONS.snooze(ids); toast(`${ids.length} snoozed`, "info"); return mutate((S) => S.selection.clear()); }
-      if (act === "suppress") { ACTIONS.suppress(ids); toast(`${ids.length} suppressed from contact`, "warn", "Use this when a dispute or a hardship policy hold applies."); return mutate((S) => S.selection.clear()); }
-    };
-  });
+  bar.classList.remove("show");
+  bar.innerHTML = "";
 }

@@ -93,7 +93,7 @@ const ARCHETYPES = {
   C: { name: "Genuine hardship", tone: "Empathetic, forbearance-led", channel: "voice", blurb: "Pressure does not create capacity. Policy conversation." },
   D: { name: "Disputing", tone: "Service, SLA-bound", channel: "none", blurb: "Contact is suppressed until the dispute closes." },
   E: { name: "Evasive", tone: "Formal, compliance-forward", channel: "voice", blurb: "No commitment across attempts; escalate within tier allowance." },
-  unknown: { name: "No live archetype", tone: "Tier default", channel: "voice", blurb: "TTL expired or never reached. Runs on tier-default treatment." },
+  unknown: { name: "No live archetype", tone: "Next best action", channel: "voice", blurb: "TTL expired or never reached. Runs on the next best action for this tier." },
 };
 
 /* ---- Hero accounts: fully evidenced, used to prove the drawer ---- */
@@ -214,39 +214,3 @@ const PLAYBOOK = [
   { archetype: "E", action: "human_touch", cure: 0.14, n: 132 },
 ];
 
-/* ---- Model health (Gate 1\u20133 evidence, kept but subordinated) ---- */
-const MODEL_HEALTH = {
-  liftByCell: {
-    tiers: ["T1", "T2", "T3"],
-    archetypes: ["A", "B", "C", "D", "E"],
-    values: {
-      T1: { A: 6.1, B: 4.8, C: 3.2, D: null, E: 1.1 },
-      T2: { A: 5.4, B: 6.7, C: 2.9, D: null, E: 0.8 },
-      T3: { A: 3.0, B: 2.2, C: 1.6, D: null, E: 0.4 },
-    },
-  },
-  liftByDecile: [0.3, 0.9, 2.1, 4.8, 6.5, 6.9, 5.7, 3.4, 1.2, 0.2],
-  calibration: [
-    { predicted: 0.06, observed: 0.08 }, { predicted: 0.14, observed: 0.12 },
-    { predicted: 0.22, observed: 0.24 }, { predicted: 0.31, observed: 0.29 },
-    { predicted: 0.40, observed: 0.43 }, { predicted: 0.49, observed: 0.47 },
-    { predicted: 0.58, observed: 0.61 }, { predicted: 0.68, observed: 0.65 },
-    { predicted: 0.78, observed: 0.80 }, { predicted: 0.89, observed: 0.86 },
-  ],
-  extraction: [
-    { field: "reason_code", precision: 0.91, nullRate: 0.14 },
-    { field: "salary_credit_date", precision: 0.88, nullRate: 0.31 },
-    { field: "stated_amount", precision: 0.79, nullRate: 0.46 },
-    { field: "stated_date", precision: 0.84, nullRate: 0.38 },
-  ],
-};
-
-/* ---- Programme-level outcome metrics (vs. control, within-cell) ---- */
-const PROGRAMME = {
-  rollRateDelta: -3.4,
-  rollRateTreated: 8.9,
-  rollRateControl: 12.3,
-  incrementalRecoveryPer1000: 184000,
-  promisesKept: 0.63,
-  promisesKeptControl: 0.51,
-};

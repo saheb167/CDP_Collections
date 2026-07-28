@@ -40,20 +40,13 @@ function tierPill(t) {
 function archPill(a) {
   const meta = ARCHETYPES[a];
   const cls = a === "unknown" ? "muted" : "arch-" + a;
-  return `<span class="pill pill-${cls}" title="${esc(meta.name)} — ${esc(meta.blurb)}">${a === "unknown" ? "—" : a}</span>`;
+  return `<span class="pill pill-${cls}" title="${esc(meta.blurb)}">${esc(meta.name)}</span>`;
 }
 
 function bucketPill(a) {
   const kind = a.bucket === "Pre-due" ? "info" : a.dpd <= 15 ? "warn" : a.dpd <= 30 ? "warn2" : "bad";
   const label = a.daysToDue !== null ? `Due in ${a.daysToDue}d` : `${a.dpd} DPD`;
   return `<span class="pill pill-${kind}">${esc(label)}</span>`;
-}
-
-function channelPill(ch) {
-  if (!ch) return `<span class="muted">—</span>`;
-  const map = { voice: "info", none: "muted" };
-  const label = { voice: "Voice", none: "No contact" }[ch] || ch;
-  return `<span class="pill pill-${map[ch] || "neutral"}">${esc(label)}</span>`;
 }
 
 /* Confidence as a filled dot rather than a number — operators read shape faster */

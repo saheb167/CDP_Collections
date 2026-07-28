@@ -126,7 +126,7 @@ function renderDrawer() {
       </div>
 
       <div class="dr-sec">
-        <h4>What was written to the CDP <span class="muted" style="text-transform:none;letter-spacing:0">— typed, versioned, null below threshold</span></h4>
+        <h4>Insights from contact till now</h4>
         ${drawerFields(ev)}
         <div class="legend">
           <span>Confidence: <span class="confdot lvl-3"><i></i><i></i><i></i></span> ≥0.85 &nbsp; <span class="confdot lvl-2"><i></i><i></i><i></i></span> 0.65–0.85 &nbsp; <span class="confdot lvl-1"><i></i><i></i><i></i></span> below</span>
@@ -163,23 +163,6 @@ function renderDrawer() {
           <div class="cons">Frequency cap ${POLICY.frequencyCapPerWeek}/week · ${a.attemptsThisWeek} voice attempt${a.attemptsThisWeek === 1 ? "" : "s"} used this week</div>
         </div>
       </div>
-
-      <div class="dr-sec">
-        <h4>Act</h4>
-        <div class="dr-actions">
-          ${rec.kind === "queue" ? `<button class="btn btn-primary btn-sm" data-dract="queue">Queue → ${esc(rec.who)}</button>` : ""}
-          ${h ? `<button class="btn btn-sm" data-dract="nudge">Nudge ${esc(TEAMS[h.team].label)}</button>` : ""}
-          <button class="btn btn-sm" data-dract="assign-voice">Assign to voice</button>
-          <button class="btn btn-sm" data-dract="snooze">Snooze</button>
-          <label class="muted" style="display:inline-flex;align-items:center;gap:6px;font-size:11.5px">
-            Override archetype
-            <select class="sel-inline" id="dr-arch">
-              ${Object.keys(ARCHETYPES).map((k) => `<option value="${k}" ${k === a.archetype ? "selected" : ""}>${k === "unknown" ? "unknown" : k + " — " + ARCHETYPES[k].name}</option>`).join("")}
-            </select>
-          </label>
-        </div>
-        ${note("Every override is logged as a label. Disagreement between the operator and the model is the cheapest training data this system will ever get.")}
-      </div>
     </div>`;
 
   el.classList.add("show");
@@ -187,31 +170,4 @@ function renderDrawer() {
   scrim.classList.add("show");
 
   el.querySelector("#dr-x").onclick = closeDrawer;
-  const archSel = el.querySelector("#dr-arch");
-  archSel.onchange = (e) => {
-    const v = e.target.value;
-    ACTIONS.overrideArchetype(a.id, v);
-    toast(`Archetype overridden to ${v === "unknown" ? "unknown" : v + " — " + ARCHETYPES[v].name}`, "info",
-      "Logged as a label. Treatment and recommendation recomputed.");
-  };
-
-  el.querySelectorAll("[data-dract]").forEach((b) => {
-    b.onclick = () => {
-      const act = b.getAttribute("data-dract");
-      if (act === "queue") {
-        const r = ACTIONS.queueRecommended([a.id]);
-        if (r.created.length) toast(`Queued ${ACTION_TYPES[r.created[0].type].label} → ${TEAMS[ACTION_TYPES[r.created[0].type].team].label}`, "good",
-          `SLA ${POLICY.sla[r.created[0].type]} days. It now appears in the Action Queue and starts aging.`);
-        else toast("Nothing to queue on this account", "warn");
-      } else if (act === "nudge") {
-        ACTIONS.nudge([h.id]);
-        toast(`Nudged ${TEAMS[h.team].label}`, "info", "A nudge is not execution. The item keeps aging until they act.");
-      } else if (act === "snooze") {
-        ACTIONS.snooze([a.id]);
-        toast("Snoozed to next cycle", "info");
-      } else if (act === "assign-voice") {
-        applyAssign([a.id]);
-      }
-    };
-  });
 }

@@ -19,14 +19,15 @@ function initState() {
   const book = buildBook();
   STATE = {
     day: 1,
-    tab: "today",
+    tab: "dashboard",
     accounts: book.accounts,
     handoffs: book.handoffs,
     selection: new Set(),
     drawerId: null,
     view: "all",
     search: "",
-    modelHealthOpen: false,
+    filters: { arch: null, tier: null, cat: null, action: null, status: null },
+    page: 0,
     complianceExceptions: 0,
   };
   _derived = null;
@@ -112,6 +113,16 @@ function recommendFor(a, fix, open) {
   return { kind: "contact", label: `Voice — ${ARCHETYPES[a.archetype].tone.toLowerCase()}`, who: TEAMS.floor.label, channel: "voice" };
 }
 
+/* A stable key for the Worklist's Action filter — collapses the many
+   possible recommendation labels down to the handful an operator filters by. */
+function actionKeyFor(rec) {
+  if (rec.kind === "contact") return "voice";
+  if (rec.kind === "queue" || rec.kind === "chase") return rec.type;
+  return "none";
+}
+
+const ACTION_FILTER_LABELS = { voice: "Voice outreach", none: "No action needed" };
+
 function enrichAccount(a) {
   const R = REASONS[a.reason] || REASONS.unknown;
   const open = openHandoffFor(a.id);
@@ -124,6 +135,7 @@ function enrichAccount(a) {
   const pd = promiseDom(a.promise);
   const promiseDueToday = !!(a.promise && a.promise.status === "pending" && pd === TODAY_DOM());
   const promiseOverdue = !!(a.promise && a.promise.status === "pending" && pd !== null && pd < TODAY_DOM());
+  const rec = recommendFor(a, R.fix, open);
 
   return Object.assign({}, a, {
     plain: R.plain,
@@ -137,7 +149,8 @@ function enrichAccount(a) {
     exposureAtRisk: Math.round(a.exposure * rw),
     blocked,
     contactable: blocked.length === 0,
-    rec: recommendFor(a, R.fix, open),
+    rec,
+    actionKey: actionKeyFor(rec),
     promiseDueToday,
     promiseOverdue,
     priority: Math.round(a.exposure * R.curability * rw),
@@ -160,107 +173,6 @@ function enrichHandoff(h, byId) {
   });
 }
 
-/* ---------- decision cards ---------- */
-
-function clusterNeedingQueue(accounts, reason) {
-  return accounts.filter(
-    (a) => a.reason === reason && !a.cured && !a.snoozed && !a.openHandoff && REASONS[reason].fix
-  );
-}
-
-function buildCards(accounts, handoffs) {
-  const cards = [];
-  const sum = (arr) => arr.reduce((t, a) => t + a.exposureAtRisk, 0);
-
-  /* 1 — Tier 1 deterministic clusters that nobody has queued yet */
-  [["income_timing_mismatch", "due_date_change"], ["mandate_failure", "mandate_reregister"],
-   ["amount_confusion", "amount_shortfall"]].forEach(([reason, fix]) => {
-    const g = clusterNeedingQueue(accounts, reason);
-    if (g.length < 3) return;
-    cards.push({
-      id: `cluster-${reason}`,
-      severity: 2,
-      kind: "cluster",
-      title: `${g.length} accounts — ${REASONS[reason].plain}`,
-      mechanism: ACTION_TYPES[fix].mechanism,
-      amount: sum(g),
-      cta: `Queue ${ACTION_TYPES[fix].label.toLowerCase()} → ${TEAMS[ACTION_TYPES[fix].team].label}`,
-      act: "queue",
-      ids: g.map((a) => a.id),
-    });
-  });
-
-  /* 2 — Recommendations sitting past SLA in someone else's system */
-  const breached = handoffs.filter((h) => h.breached);
-  if (breached.length) {
-    cards.push({
-      id: "breached",
-      severity: 1,
-      kind: "breach",
-      title: `${breached.length} recommendations past SLA in other teams' systems`,
-      mechanism: "The platform can only recommend. An unexecuted recommendation is a roll waiting to happen — this is the loop staying open.",
-      amount: breached.reduce((t, h) => t + h.atRisk, 0),
-      cta: "Nudge every breached owner",
-      act: "nudge-breached",
-      ids: breached.map((h) => h.id),
-    });
-  }
-
-  /* 3 — Disputes: contact suppressed, clock running, nobody resolving */
-  const disputesOpen = accounts.filter((a) => a.suppressed && !a.cured);
-  const disputesBreached = disputesOpen.filter((a) => a.openHandoff && a.openHandoff.ageDays > POLICY.sla.dispute_route);
-  if (disputesBreached.length >= 2) {
-    cards.push({
-      id: "disputes",
-      severity: 1,
-      kind: "compliance",
-      title: `${disputesBreached.length} disputes past SLA — contact suppressed, balance aging`,
-      mechanism: "Collections pressure cures 9% of disputing customers. Resolving the dispute cures 66%. Until service closes it we cannot legitimately call.",
-      amount: disputesBreached.reduce((t, a) => t + a.exposureAtRisk, 0),
-      cta: "Escalate to Customer Service",
-      act: "escalate-disputes",
-      ids: disputesBreached.filter((a) => a.openHandoff).map((a) => a.openHandoff.id),
-    });
-  }
-
-  /* 4 — Promises falling due today */
-  const promises = accounts.filter((a) => a.promiseDueToday);
-  if (promises.length >= 3) {
-    cards.push({
-      id: "promises",
-      severity: 2,
-      kind: "promise",
-      title: `${promises.length} promises fall due today`,
-      mechanism: "A promise kept is the cheapest cure available. A same-day voice confirmation lifts kept-rate before the date slips.",
-      amount: promises.reduce((t, a) => t + (a.promise ? a.promise.amount : 0), 0),
-      cta: "Assign to voice for same-day confirmation",
-      act: "assign-voice",
-      ids: promises.map((a) => a.id),
-    });
-  }
-
-  /* 5 — Cross-sell suppression: conduct risk, cheap to fix */
-  const stretched = accounts.filter(
-    (a) => !a.cured && (a.archetype === "C" || a.reason === "competing_obligation") && !a.openHandoff
-  );
-  if (stretched.length >= 5) {
-    cards.push({
-      id: "crosssell",
-      severity: 3,
-      kind: "cluster",
-      title: `${stretched.length} stretched customers still inside cross-sell campaigns`,
-      mechanism: ACTION_TYPES.suppress_crosssell.mechanism,
-      amount: stretched.reduce((t, a) => t + a.exposureAtRisk, 0),
-      cta: `Suppress in ${TEAMS.campaign.label}`,
-      act: "queue-suppress",
-      ids: stretched.map((a) => a.id),
-    });
-  }
-
-  cards.sort((x, y) => x.severity - y.severity || y.amount - x.amount);
-  return cards.slice(0, 5);
-}
-
 /* ---------- the one derivation pass ---------- */
 
 function derive() {
@@ -273,43 +185,16 @@ function derive() {
 
   const live = accounts.filter((a) => a.archetype !== "unknown");
   const contacted = accounts.filter((a) => a.contactAttempts > 0);
-  const rolling = accounts.filter((a) => a.rolling);
-  const openH = handoffs.filter((h) => h.open);
-  const breachedH = openH.filter((h) => h.breached);
-  const agingBehindBreach = breachedH.filter((h) => h.account && h.account.dpd > 0);
 
   const kpis = {
-    rollingCount: rolling.length,
-    rollingAmount: rolling.reduce((t, a) => t + a.exposure, 0),
-    promisesDueToday: accounts.filter((a) => a.promiseDueToday).length,
-    promisesOverdue: accounts.filter((a) => a.promiseOverdue).length,
     rpcRate: contacted.length ? live.length / contacted.length : 0,
     coverage: accounts.length ? live.length / accounts.length : 0,
-    bookExposure: accounts.reduce((t, a) => t + a.exposure, 0),
-    openHandoffs: openH.length,
-    breachedHandoffs: breachedH.length,
-    loopCost: breachedH.reduce((t, h) => t + h.atRisk, 0),
-    agingBehindBreachCount: agingBehindBreach.length,
-    agingBehindBreachAmount: agingBehindBreach.reduce((t, h) => t + h.atRisk, 0),
-    curedCount: accounts.filter((a) => a.cured).length,
-    unassigned: accounts.filter((a) => !a.assignedTo && !a.cured && a.contactable).length,
-    suppressedCount: accounts.filter((a) => a.suppressed).length,
-    cappedCount: accounts.filter((a) => a.attemptsThisWeek >= POLICY.frequencyCapPerWeek).length,
-    exceptions: STATE.complianceExceptions,
   };
-
-  const groups = {};
-  Object.keys(TEAMS).forEach((t) => { groups[t] = []; });
-  handoffs.forEach((h) => { if (groups[h.team]) groups[h.team].push(h); });
-  Object.keys(groups).forEach((t) => {
-    groups[t].sort((x, y) => (y.breached ? 1 : 0) - (x.breached ? 1 : 0) || y.atRisk - x.atRisk);
-  });
 
   const reasonMix = {};
   accounts.forEach((a) => { reasonMix[a.reason] = (reasonMix[a.reason] || 0) + 1; });
 
-  _derived = { accounts, byId, handoffs, groups, kpis, reasonMix, agingBehindBreach,
-    cards: buildCards(accounts, handoffs) };
+  _derived = { accounts, byId, handoffs, kpis, reasonMix };
   return _derived;
 }
 
@@ -326,6 +211,7 @@ const SAVED_VIEWS = [
 
 function applyView(accounts) {
   const q = STATE.search.trim().toLowerCase();
+  const f = STATE.filters || {};
   let out = accounts;
   switch (STATE.view) {
     case "rolling": out = out.filter((a) => a.rolling); break;
@@ -335,167 +221,37 @@ function applyView(accounts) {
     case "suppressed": out = out.filter((a) => a.blocked.length > 0); break;
     default: break;
   }
+  if (f.arch) out = out.filter((a) => a.archetype === f.arch);
+  if (f.tier) out = out.filter((a) => a.tier === f.tier);
+  if (f.cat) out = out.filter((a) => a.reasonCat === f.cat);
+  if (f.action) out = out.filter((a) => a.actionKey === f.action);
+  if (f.status) out = out.filter((a) => a.bucket === f.status);
   if (q) out = out.filter((a) => (a.id + " " + a.name + " " + a.plain).toLowerCase().includes(q));
   return out.slice().sort((x, y) => y.priority - x.priority);
 }
 
-/* ---------- actions ----------
-   Each returns a plain result the view turns into a toast.
-   Compliance is refused here, not in the UI, so every entry point
-   obeys the same rules. Voice is the only channel we assign. */
+/* Page a sorted row set for the Worklist. Every count on the pager is
+   derived from the same array the table renders, so they cannot drift. */
+const WORKLIST_PAGE_SIZE = 25;
 
-const ACTIONS = {
-  assign(ids) {
-    return mutate((S) => {
-      const d = derive();
-      const wanted = ids.map((id) => d.byId[id]).filter(Boolean).sort((x, y) => y.priority - x.priority);
+function paginate(rows) {
+  const total = rows.length;
+  const pages = Math.max(1, Math.ceil(total / WORKLIST_PAGE_SIZE));
+  const page = Math.min(Math.max(0, STATE.page || 0), pages - 1);
+  const start = page * WORKLIST_PAGE_SIZE;
+  const pageRows = rows.slice(start, start + WORKLIST_PAGE_SIZE);
+  return { pageRows, page, pages, total, start, size: WORKLIST_PAGE_SIZE };
+}
 
-      const refusedCompliance = [];
-      const done = [];
+/* Any control that changes the row set must reset paging to the first
+   page, or the manager lands on an empty page after narrowing a filter. */
+function setWorklist(patch) {
+  mutate((S) => {
+    if (patch.view !== undefined) S.view = patch.view;
+    if (patch.search !== undefined) S.search = patch.search;
+    if (patch.filters !== undefined) S.filters = Object.assign({}, S.filters, patch.filters);
+    if (patch.page !== undefined) { S.page = patch.page; return; }
+    S.page = 0;
+  });
+}
 
-      wanted.forEach((a) => {
-        if (a.assignedTo === "voice") return;
-        if (a.blocked.length) { refusedCompliance.push(a); return; }
-        const raw = S.accounts.find((x) => x.id === a.id);
-        raw.assignedTo = "voice";
-        raw.snoozed = false;
-        done.push(a);
-      });
-
-      return { done, refusedCompliance };
-    });
-  },
-
-  unassign(ids) {
-    return mutate((S) => {
-      let n = 0;
-      ids.forEach((id) => {
-        const a = S.accounts.find((x) => x.id === id);
-        if (a && a.assignedTo) { a.assignedTo = null; n++; }
-      });
-      return { n };
-    });
-  },
-
-  queueRecommended(ids) {
-    return mutate((S) => {
-      const d = derive();
-      const created = [];
-      const skipped = [];
-      ids.forEach((id) => {
-        const a = d.byId[id];
-        if (!a) return;
-        const type = a.rec.kind === "queue" ? a.rec.type : null;
-        if (!type) { skipped.push(a); return; }
-        S.handoffs.push({
-          id: `H-${9000 + S.handoffs.length}`,
-          accountId: a.id,
-          type,
-          team: ACTION_TYPES[type].team,
-          ageDays: 0,
-          status: "queued",
-          nudged: false,
-          createdDay: S.day,
-        });
-        created.push({ account: a, type });
-      });
-      return { created, skipped };
-    });
-  },
-
-  queueType(ids, type) {
-    return mutate((S) => {
-      const created = [];
-      ids.forEach((id) => {
-        const already = S.handoffs.some(
-          (h) => h.accountId === id && h.type === type && (h.status === "queued" || h.status === "acknowledged")
-        );
-        if (already) return;
-        S.handoffs.push({
-          id: `H-${9000 + S.handoffs.length}`,
-          accountId: id, type, team: ACTION_TYPES[type].team,
-          ageDays: 0, status: "queued", nudged: false, createdDay: S.day,
-        });
-        created.push(id);
-      });
-      return { created, type };
-    });
-  },
-
-  snooze(ids) {
-    return mutate((S) => {
-      ids.forEach((id) => {
-        const a = S.accounts.find((x) => x.id === id);
-        if (a) { a.snoozed = true; a.assignedTo = null; }
-      });
-      return { n: ids.length };
-    });
-  },
-
-  suppress(ids) {
-    return mutate((S) => {
-      ids.forEach((id) => {
-        const a = S.accounts.find((x) => x.id === id);
-        if (a) { a.suppressed = true; a.assignedTo = null; }
-      });
-      return { n: ids.length };
-    });
-  },
-
-  overrideArchetype(id, archetype) {
-    return mutate((S) => {
-      const a = S.accounts.find((x) => x.id === id);
-      if (!a) return { ok: false };
-      a.archetype = archetype;
-      a.archetypeAgeDays = 0;
-      a.overridden = true;
-      a.suppressed = archetype === "D";
-      return { ok: true, archetype };
-    });
-  },
-
-  /* ---- handoff lifecycle ---- */
-  nudge(hids) {
-    return mutate((S) => {
-      let n = 0;
-      hids.forEach((hid) => {
-        const h = S.handoffs.find((x) => x.id === hid);
-        if (h && (h.status === "queued" || h.status === "acknowledged") && !h.nudged) { h.nudged = true; n++; }
-      });
-      return { n };
-    });
-  },
-
-  escalate(hids) {
-    return mutate((S) => {
-      let n = 0;
-      hids.forEach((hid) => {
-        const h = S.handoffs.find((x) => x.id === hid);
-        if (h) { h.escalated = true; h.nudged = true; n++; }
-      });
-      return { n };
-    });
-  },
-
-  markExecuted(hids) {
-    return mutate((S) => {
-      let n = 0;
-      hids.forEach((hid) => {
-        const h = S.handoffs.find((x) => x.id === hid);
-        if (h && h.status !== "executed") { h.status = "executed"; h.executedDay = S.day; n++; }
-      });
-      return { n };
-    });
-  },
-
-  withdraw(hids) {
-    return mutate((S) => {
-      let n = 0;
-      hids.forEach((hid) => {
-        const h = S.handoffs.find((x) => x.id === hid);
-        if (h) { h.status = "withdrawn"; n++; }
-      });
-      return { n };
-    });
-  },
-};
